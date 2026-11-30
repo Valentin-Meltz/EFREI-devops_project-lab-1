@@ -1,0 +1,26 @@
+# Lab 4 part 5: page when more than 10% of myapp requests fail with a 5xx for 2 minutes.
+# The release=monitoring label makes the Prometheus Operator load the rule.
+# `for: 2m` keeps a short spike from paging anyone: the condition must hold on
+# every evaluation for 2 minutes (state PENDING) before the alert is FIRING.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: myapp-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: myapp
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            sum(rate(http_requests_total{job="myapp", status=~"5.."}[2m]))
+              / sum(rate(http_requests_total{job="myapp"}[2m])) > 0.10
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Error rate above 10%"
+            description: "{{ $value | humanizePercentage }} of myapp requests in dev returned HTTP 5xx over the last 2 minutes."
+            runbook: "https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/blob/main/docs/runbook.md"

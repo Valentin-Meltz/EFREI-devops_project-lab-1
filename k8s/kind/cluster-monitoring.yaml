@@ -1,0 +1,25 @@
+# Lab 4: kind cluster for kube-prometheus-stack.
+# By default kubeadm binds the metrics endpoints of etcd, the controller manager,
+# the scheduler and kube-proxy to 127.0.0.1 inside the node, so Prometheus shows
+# those targets as DOWN. These patches make them listen on all interfaces.
+#   kind create cluster --name devops-lab --config k8s/kind/cluster-monitoring.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: ClusterConfiguration
+        controllerManager:
+          extraArgs:
+            bind-address: 0.0.0.0
+        scheduler:
+          extraArgs:
+            bind-address: 0.0.0.0
+        etcd:
+          local:
+            extraArgs:
+              listen-metrics-urls: http://0.0.0.0:2381
+      - |
+        kind: KubeProxyConfiguration
+        metricsBindAddress: 0.0.0.0:10249

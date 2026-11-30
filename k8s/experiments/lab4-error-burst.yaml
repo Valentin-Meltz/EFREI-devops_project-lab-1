@@ -1,0 +1,31 @@
+# Lab 4 part 5.2: calls GET /error 10 times per second to push the error ratio
+# above the 10% alert threshold. Delete it to let the alert resolve.
+#   kubectl apply -f k8s/experiments/lab4-error-burst.yaml
+#   kubectl delete -f k8s/experiments/lab4-error-burst.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: error-burst
+  namespace: dev
+  labels:
+    role: traffic
+spec:
+  restartPolicy: Never
+  containers:
+    - name: curl
+      image: curlimages/curl:8.11.1
+      command: ["sh", "-c"]
+      args:
+        - |
+          while true; do
+            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://myapp/error) || code="FAILED"
+            echo "$(date -u +%H:%M:%S) /error $code"
+            sleep 0.1
+          done
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
