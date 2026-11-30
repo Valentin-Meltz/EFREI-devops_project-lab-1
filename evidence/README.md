@@ -50,3 +50,35 @@ Real outputs captured on 2026-11-24 with Terraform v1.17.2 and Docker 28.4.0 (Do
 - Script 11 runs on the kind cluster `devops-lab` (Kubernetes v1.37.0) and leaves the `pr-43` preview running. It reads the GHCR pull token from `~/.config/ghcr-pull-token` into `TF_VAR_ghcr_token` without printing it. The log contains the token 0 times, raw or base64-encoded (checked after the run), and the state files contain it 0 times (checked in the log). The only expected errors are init refusing to switch PR without `-reconfigure`, and the `NotFound` of the destroyed namespace.
 - Script 12 only queries GitHub (`gh`) and Git. The three runs it records were triggered by pushing `5f88cc5` (workflow), `d1f5323` (deliberate misconfiguration, 5.5) and `cab99bd` (its revert, 5.6) to PR #12.
 - Part 1 was merged on its own in PR #11. PR #12 brings parts 2 to 5.
+
+# Lab 4: observability, alerting and incident response
+
+Real outputs captured on 2026-11-30 on the kind cluster `devops-lab` (Kubernetes v1.37.0, one arm64 node, created with [`k8s/kind/cluster-monitoring.yaml`](../k8s/kind/cluster-monitoring.yaml)) with kube-prometheus-stack 94.2.2 (Prometheus 3.16.0). `dev` runs release v1.2.0 (`0010228`), built and pushed by the CI run of the merge of PR #13. Same rule as above: each `.txt` is written by the script of the same number and was not edited by hand. Prometheus and Alertmanager are queried through the API server proxy ([`scripts/evidence/promql.sh`](../scripts/evidence/promql.sh)), so no port-forward is needed.
+
+| Part | File | What it shows |
+| --- | --- | --- |
+| 1 | [13-instrumentation/instrumentation.txt](13-instrumentation/instrumentation.txt) | 11 unit tests, **CI run of the merge (build-test, publish) and pods on the SHA-tagged image**, `/`, `/slow`, `/error` (8 × 500 out of 20), **`/metrics` with `http_requests_total{method,route,status}` and the histogram**, **JSON log lines (`error` level for 5xx, version, commit, pod)** |
+| 2–4 | [14-monitoring/monitoring.txt](14-monitoring/monitoring.txt) | Helm release and pods, Grafana password decoded (length only), **every Prometheus target UP**, named Service port, ServiceMonitor, **3 `myapp` targets UP**, traffic, **the four golden signals** (2.9 req/s, 7.6% errors, p95 1.57 s, ~23 MB and 0.005 core per pod), dashboard panels, ConfigMap and sidecar reload |
+| 5 | [15-alerting/alerting.txt](15-alerting/alerting.txt) | `HighErrorRate` rule loaded, baseline, **`/error` burst: inactive → PENDING → FIRING with UTC times, the alert in Alertmanager with rendered annotations**, Alertmanager routing (`null` receiver only), **resolved after the burst** |
+| 6 | [16-incident/](16-incident) | the incident drill, see below |
+
+## Part 6: incident drill
+
+One person (saboteur) ran [`scripts/evidence/16-incident-drill.sh`](../scripts/evidence/16-incident-drill.sh) without telling the other (responder) when. The script builds an image from v1.2.0 plus an uncommitted change, waits a random delay, deploys it with `kubectl set image`, then records the alert, the rollout and the error ratio every 5 s until the responder has rolled back and the alert has resolved. The responder used the dashboard, the Prometheus alerts page and the [runbook](../docs/runbook.md). Analysis: [`docs/postmortem.md`](../docs/postmortem.md).
+
+| File | What it shows |
+| --- | --- |
+| [saboteur-timeline.log](16-incident/saboteur-timeline.log) | **objective timeline**: sabotage 10:30:07, rollout complete 10:30:28, PENDING, FIRING, error ratio every 30 s, rollback 10:53:15 → 10:53:31, resolved |
+| [screenshots/1-dashboard-during-incident.png](16-incident/screenshots/1-dashboard-during-incident.png) | **dashboard during the incident**: errors from ~8% to ~30% at 10:30 |
+| [screenshots/2-alert-firing.png](16-incident/screenshots/2-alert-firing.png) | **`HighErrorRate` FIRING**, `severity=critical`, value 0.309, runbook link |
+| [screenshots/3-release-panel-faulty-image.png](16-incident/screenshots/3-release-panel-faulty-image.png) | faulty release identified: `v1.2.1-local` replaces `0010228…` at 10:30 |
+| [screenshots/4-dashboard-after-rollback.png](16-incident/screenshots/4-dashboard-after-rollback.png) | the whole incident and the recovery after the rollback |
+| [traffic.log](16-incident/traffic.log) | every request of the in-cluster client from 2 minutes before the sabotage: 895 `GET /` → 500 between 10:30:16 and 10:53:30 |
+| [logs-faulty-pods.txt](16-incident/logs-faulty-pods.txt) | last log lines of the three faulty pods, saved before the rollback deleted them: `"version":"1.2.1"`, `"commit":"0010228…-dirty"`, `"status":500` without the exception (postmortem action item 1) |
+| [rollout-history.txt](16-incident/rollout-history.txt), [replicasets.txt](16-incident/replicasets.txt), [events.txt](16-incident/events.txt) | revision 2 (`v1.2.1-local`) and revision 3 (rollback to v1.2.0), the faulty ReplicaSet scaled to 0, the Deployment events |
+| [error-ratio-query-range.json](16-incident/error-ratio-query-range.json) | 5xx ratio over 2 minutes, every 15 s, from 5 minutes before the sabotage to the resolution |
+| [tests-on-faulty-build.txt](16-incident/tests-on-faulty-build.txt) | the diff of the faulty build and **the repository tests failing on it** (`GET / returns release information as JSON`): CI would have blocked it |
+
+- The drill ran from a scratch copy of the script that wrote its outputs to a scratch folder; they were copied here unchanged, except that the log of the faulty pods keeps only their lines (`grep 'pod/myapp-86d5668c44'`, all 900 lines of the last snapshot), the build output lines (image digest) are dropped from the timeline, its last line has the local scratch path replaced by `<scratch folder>` (it held the local user name), and the range query is pretty-printed with `jq`. The committed script only differs in its paths.
+- The *Release: pods per image* panel also shows `docker.io/library/myapp:8fe47bc…` before 10:21: a local build of the PR #13 branch, loaded with `kind load`, used to test the scrape before the merge. `dev` was then recreated from the overlay with the CI image (revision 1 of the rollout history).
+- The *Errors* panel was changed during the incident (10:39:15), so its line turns red above 10%: until then it kept its normal colour above the threshold (postmortem, contributing factor 5). Screenshots 1 to 3 were taken after the change, screenshot 4 after the *Release* panel stopped joining gaps.

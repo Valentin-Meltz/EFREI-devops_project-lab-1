@@ -1,0 +1,111 @@
+### 15 - Alerting
+### 2026-11-30T11:03:40Z | context: kind-devops-lab
+
+# 5.1: rule applied with kubectl apply -k monitoring/ and loaded by Prometheus
+
+$ kubectl get prometheusrule myapp-alerts -n monitoring -o yaml | sed -n '/^spec:/,$p'
+spec:
+  groups:
+  - name: myapp
+    rules:
+    - alert: HighErrorRate
+      annotations:
+        description: '{{ $value | humanizePercentage }} of myapp requests in dev returned
+          HTTP 5xx over the last 2 minutes.'
+        runbook: https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/blob/main/docs/runbook.md
+        summary: Error rate above 10%
+      expr: |
+        sum(rate(http_requests_total{job="myapp", status=~"5.."}[2m]))
+          / sum(rate(http_requests_total{job="myapp"}[2m])) > 0.10
+      for: 2m
+      labels:
+        severity: critical
+
+$ kubectl get --raw '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/rules' | jq -r '.data.groups[] | select(.name=="myapp") | .rules[] | "\(.name) state=\(.state) health=\(.health) for=\(.duration)s labels=\(.labels)"'
+HighErrorRate state=inactive health=ok for=120s labels={"severity":"critical"}
+
+# Baseline with normal traffic (k8s/experiments/lab4-traffic.yaml)
+
+$ scripts/evidence/promql.sh 'sum(rate(http_requests_total{job="myapp", status=~"5.."}[2m])) / sum(rate(http_requests_total{job="myapp"}[2m]))'
+{} => 0.089171974522293
+
+# 11:03:40 UTC HighErrorRate is inactive (5xx ratio over 2m: 0.089171974522293)
+
+# 5.2: /error burst
+
+$ kubectl apply -f k8s/experiments/lab4-error-burst.yaml
+pod/error-burst created
+
+# 11:03:41 UTC HighErrorRate is inactive (5xx ratio over 2m: 0.089171974522293)
+
+# 11:04:31 UTC HighErrorRate is pending (5xx ratio over 2m: 0.17916666666666667)
+
+# 11:06:33 UTC HighErrorRate is firing (5xx ratio over 2m: 0.22738799661876585)
+
+$ scripts/evidence/promql.sh 'sum by (route, status) (rate(http_requests_total{job="myapp"}[2m]))'
+route=/health,status=200 => 0.9047619047619047
+route=/error,status=200 => 6.504761904761904
+route=/error,status=500 => 2.5619047619047617
+route=/,status=200 => 0.6666666666666665
+route=/slow,status=200 => 0.6285714285714286
+
+$ kubectl get --raw '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/alerts' | jq -r '.data.alerts[] | select(.labels.alertname=="HighErrorRate") | "\(.labels.alertname) state=\(.state) activeAt=\(.activeAt) value=\(.value)"'
+HighErrorRate state=firing activeAt=2026-11-30T11:04:04.847062249Z value=2.256711409395973e-01
+
+# The alert as received by Alertmanager, annotations rendered
+
+$ kubectl get --raw '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-alertmanager:9093/proxy/api/v2/alerts' | jq -r '.[] | select(.labels.alertname=="HighErrorRate") | "\(.labels.alertname) severity=\(.labels.severity) state=\(.status.state) startsAt=\(.startsAt)", "  summary: \(.annotations.summary)", "  description: \(.annotations.description)", "  runbook: \(.annotations.runbook)"'
+HighErrorRate severity=critical state=active startsAt=2026-11-30T11:06:04.847Z
+  summary: Error rate above 10%
+  description: 22.57% of myapp requests in dev returned HTTP 5xx over the last 2 minutes.
+  runbook: https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/blob/main/docs/runbook.md
+
+# Alertmanager routing: the chart's default configuration only has the null receiver (nobody is notified)
+
+$ kubectl get secret alertmanager-monitoring-kube-prometheus-alertmanager-generated -n monitoring -o jsonpath='{.data.alertmanager\.yaml\.gz}' | base64 -d | gunzip | sed -n '/^route:/,/^templates:/p'
+route:
+  receiver: "null"
+  group_by:
+  - namespace
+  routes:
+  - receiver: "null"
+    matchers:
+    - alertname = "Watchdog"
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+inhibit_rules:
+- target_matchers:
+  - severity =~ warning|info
+  source_matchers:
+  - severity = critical
+  equal:
+  - namespace
+  - alertname
+- target_matchers:
+  - severity = info
+  source_matchers:
+  - severity = warning
+  equal:
+  - namespace
+  - alertname
+- target_matchers:
+  - severity = info
+  source_matchers:
+  - alertname = InfoInhibitor
+  equal:
+  - namespace
+- target_matchers:
+  - alertname = InfoInhibitor
+receivers:
+- name: "null"
+templates:
+
+# Burst stopped: the alert resolves once the 2-minute window no longer holds the errors
+
+$ kubectl delete -f k8s/experiments/lab4-error-burst.yaml
+pod "error-burst" deleted from dev namespace
+
+# 11:07:04 UTC HighErrorRate is firing (5xx ratio over 2m: 0.23960066555740434)
+
+# 11:09:31 UTC HighErrorRate is inactive (5xx ratio over 2m: 0.03728813559322034)

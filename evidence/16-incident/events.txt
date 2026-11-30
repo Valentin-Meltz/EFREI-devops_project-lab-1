@@ -1,0 +1,87 @@
+LAST SEEN   TYPE      REASON                         OBJECT                        MESSAGE
+75m         Normal    Scheduled                      pod/pull-test                 Successfully assigned dev/pull-test to devops-lab-control-plane
+75m         Normal    Pulling                        pod/pull-test                 Pulling image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:982483e48711ca36531464c164ad73718640ee22"
+75m         Normal    Pulled                         pod/pull-test                 Successfully pulled image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:982483e48711ca36531464c164ad73718640ee22" in 10.69s (10.69s including waiting). Image size: 63391366 bytes.
+75m         Normal    Created                        pod/pull-test                 Container created
+75m         Normal    Started                        pod/pull-test                 Container started
+75m         Normal    Killing                        pod/pull-test                 Stopping container pull-test
+35m         Normal    Scheduled                      pod/myapp-64c7854bbb-6jzz4    Successfully assigned dev/myapp-64c7854bbb-6jzz4 to devops-lab-control-plane
+35m         Normal    Killing                        pod/myapp-6f7cd57b64-p4s5f    Stopping container myapp
+35m         Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-6jzz4
+35m         Warning   FailedCreate                   replicaset/myapp-64c7854bbb   Error creating: Unauthorized
+35m         Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-dnnj2
+35m         Normal    Killing                        pod/myapp-6f7cd57b64-kr827    Stopping container myapp
+35m         Normal    Scheduled                      pod/myapp-64c7854bbb-dnnj2    Successfully assigned dev/myapp-64c7854bbb-dnnj2 to devops-lab-control-plane
+35m         Warning   FailedToUpdateEndpoint         endpoints/myapp               Failed to update endpoint dev/myapp: Unauthorized
+35m         Warning   FailedToUpdateEndpointSlices   service/myapp                 Error updating Endpoint Slices for Service dev/myapp: failed to update myapp-lr2n5 EndpointSlice for Service dev/myapp: Unauthorized
+35m         Warning   ReplicaSetCreateError          deployment/myapp              Failed to create new replica set "myapp-64c7854bbb": Unauthorized
+35m         Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-4b9fr
+35m         Normal    Killing                        pod/myapp-6f7cd57b64-9dd8q    Stopping container myapp
+35m         Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-64c7854bbb from 0 to 3
+35m         Normal    Scheduled                      pod/myapp-64c7854bbb-4b9fr    Successfully assigned dev/myapp-64c7854bbb-4b9fr to devops-lab-control-plane
+35m         Normal    Pulling                        pod/myapp-64c7854bbb-4b9fr    Pulling image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb"
+35m         Normal    Pulling                        pod/myapp-64c7854bbb-6jzz4    Pulling image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb"
+35m         Normal    Pulling                        pod/myapp-64c7854bbb-dnnj2    Pulling image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb"
+35m         Normal    Created                        pod/myapp-64c7854bbb-4b9fr    Container created
+35m         Normal    Pulled                         pod/myapp-64c7854bbb-4b9fr    Successfully pulled image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" in 11.691s (11.691s including waiting). Image size: 64602253 bytes.
+35m         Normal    Started                        pod/myapp-64c7854bbb-4b9fr    Container started
+35m         Normal    Started                        pod/myapp-64c7854bbb-dnnj2    Container started
+35m         Normal    Created                        pod/myapp-64c7854bbb-dnnj2    Container created
+35m         Normal    Pulled                         pod/myapp-64c7854bbb-dnnj2    Successfully pulled image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" in 1.454s (13.131s including waiting). Image size: 64602253 bytes.
+35m         Normal    Started                        pod/myapp-64c7854bbb-6jzz4    Container started
+35m         Normal    Created                        pod/myapp-64c7854bbb-6jzz4    Container created
+35m         Normal    Pulled                         pod/myapp-64c7854bbb-6jzz4    Successfully pulled image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" in 1.013s (14.142s including waiting). Image size: 64602253 bytes.
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-86d5668c44 from 0 to 1
+25m         Normal    SuccessfulCreate               replicaset/myapp-86d5668c44   Created pod: myapp-86d5668c44-j6dcs
+25m         Normal    Scheduled                      pod/myapp-86d5668c44-j6dcs    Successfully assigned dev/myapp-86d5668c44-j6dcs to devops-lab-control-plane
+25m         Normal    Started                        pod/myapp-86d5668c44-j6dcs    Container started
+25m         Normal    Created                        pod/myapp-86d5668c44-j6dcs    Container created
+25m         Normal    Pulled                         pod/myapp-86d5668c44-j6dcs    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:v1.2.1-local" already present on machine and can be accessed by the pod
+25m         Normal    Scheduled                      pod/myapp-86d5668c44-shp4b    Successfully assigned dev/myapp-86d5668c44-shp4b to devops-lab-control-plane
+25m         Normal    SuccessfulDelete               replicaset/myapp-64c7854bbb   Deleted pod: myapp-64c7854bbb-6jzz4
+25m         Normal    SuccessfulCreate               replicaset/myapp-86d5668c44   Created pod: myapp-86d5668c44-shp4b
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-64c7854bbb from 3 to 2
+25m         Normal    Killing                        pod/myapp-64c7854bbb-6jzz4    Stopping container myapp
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-86d5668c44 from 1 to 2
+25m         Normal    Pulled                         pod/myapp-86d5668c44-shp4b    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:v1.2.1-local" already present on machine and can be accessed by the pod
+25m         Normal    Created                        pod/myapp-86d5668c44-shp4b    Container created
+25m         Normal    Started                        pod/myapp-86d5668c44-shp4b    Container started
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-64c7854bbb from 2 to 1
+25m         Normal    Scheduled                      pod/myapp-86d5668c44-mb5g6    Successfully assigned dev/myapp-86d5668c44-mb5g6 to devops-lab-control-plane
+25m         Normal    SuccessfulDelete               replicaset/myapp-64c7854bbb   Deleted pod: myapp-64c7854bbb-dnnj2
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-86d5668c44 from 2 to 3
+25m         Normal    SuccessfulCreate               replicaset/myapp-86d5668c44   Created pod: myapp-86d5668c44-mb5g6
+25m         Normal    Killing                        pod/myapp-64c7854bbb-dnnj2    Stopping container myapp
+25m         Normal    Pulled                         pod/myapp-86d5668c44-mb5g6    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:v1.2.1-local" already present on machine and can be accessed by the pod
+25m         Normal    Created                        pod/myapp-86d5668c44-mb5g6    Container created
+25m         Normal    Started                        pod/myapp-86d5668c44-mb5g6    Container started
+25m         Normal    SuccessfulDelete               replicaset/myapp-64c7854bbb   Deleted pod: myapp-64c7854bbb-4b9fr
+25m         Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-64c7854bbb from 1 to 0
+25m         Normal    Killing                        pod/myapp-64c7854bbb-4b9fr    Stopping container myapp
+2m48s       Normal    Pulled                         pod/myapp-64c7854bbb-mfk7x    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" already present on machine and can be accessed by the pod
+2m48s       Normal    Created                        pod/myapp-64c7854bbb-mfk7x    Container created
+2m48s       Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-mfk7x
+2m48s       Normal    Started                        pod/myapp-64c7854bbb-mfk7x    Container started
+2m48s       Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-64c7854bbb from 0 to 1
+2m48s       Normal    Scheduled                      pod/myapp-64c7854bbb-mfk7x    Successfully assigned dev/myapp-64c7854bbb-mfk7x to devops-lab-control-plane
+2m42s       Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-86d5668c44 from 3 to 2
+2m42s       Normal    Created                        pod/myapp-64c7854bbb-l64g4    Container created
+2m42s       Normal    Pulled                         pod/myapp-64c7854bbb-l64g4    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" already present on machine and can be accessed by the pod
+2m42s       Normal    Scheduled                      pod/myapp-64c7854bbb-l64g4    Successfully assigned dev/myapp-64c7854bbb-l64g4 to devops-lab-control-plane
+2m42s       Normal    Started                        pod/myapp-64c7854bbb-l64g4    Container started
+2m42s       Normal    Killing                        pod/myapp-86d5668c44-shp4b    Stopping container myapp
+2m42s       Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-l64g4
+2m42s       Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-64c7854bbb from 1 to 2
+2m42s       Normal    SuccessfulDelete               replicaset/myapp-86d5668c44   Deleted pod: myapp-86d5668c44-shp4b
+2m36s       Normal    Created                        pod/myapp-64c7854bbb-jqj2f    Container created
+2m36s       Normal    SuccessfulDelete               replicaset/myapp-86d5668c44   Deleted pod: myapp-86d5668c44-mb5g6
+2m36s       Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-86d5668c44 from 2 to 1
+2m36s       Normal    ScalingReplicaSet              deployment/myapp              Scaled up replica set myapp-64c7854bbb from 2 to 3
+2m36s       Normal    Killing                        pod/myapp-86d5668c44-mb5g6    Stopping container myapp
+2m36s       Normal    SuccessfulCreate               replicaset/myapp-64c7854bbb   Created pod: myapp-64c7854bbb-jqj2f
+2m36s       Normal    Started                        pod/myapp-64c7854bbb-jqj2f    Container started
+2m36s       Normal    Pulled                         pod/myapp-64c7854bbb-jqj2f    Container image "ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb" already present on machine and can be accessed by the pod
+2m36s       Normal    Scheduled                      pod/myapp-64c7854bbb-jqj2f    Successfully assigned dev/myapp-64c7854bbb-jqj2f to devops-lab-control-plane
+2m30s       Normal    SuccessfulDelete               replicaset/myapp-86d5668c44   Deleted pod: myapp-86d5668c44-j6dcs
+2m30s       Normal    ScalingReplicaSet              deployment/myapp              Scaled down replica set myapp-86d5668c44 from 1 to 0
+2m30s       Normal    Killing                        pod/myapp-86d5668c44-j6dcs    Stopping container myapp

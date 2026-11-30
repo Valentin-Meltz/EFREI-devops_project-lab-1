@@ -1,0 +1,32 @@
+### 16 - The faulty v1.2.1-local source against the repository tests (what CI build-test would have run)
+### 2026-11-30T11:04:26Z | node v26.13.1
+
+$ diff -u <main 0010228>/src/app.js <faulty build>/src/app.js
+--- main/src/app.js
++++ faulty/src/app.js
+@@ -52,6 +52,7 @@
+     environment: process.env.APP_ENV || 'unknown',
+     apiKeyConfigured: Boolean(process.env.API_KEY),
+     pod: hostname(),
++    region: process.env.APP_REGION.toLowerCase(),
+   }));
+ 
+   // Prometheus text format, scraped by the ServiceMonitor every 15 s.
+
+$ npm test   # in the faulty source tree
+✔ GET /health returns 200 OK (31.503792ms)
+✔ GET /health responds with plain text (1.26ms)
+✖ GET / returns release information as JSON (31.646791ms)
+✔ GET / never exposes the API key value (1.498125ms)
+✔ GET /metrics exposes request counters in Prometheus text format (32.849875ms)
+✔ scrapes of /metrics are not counted as traffic (2.579208ms)
+✔ unknown URLs share one route label instead of one series per URL (2.10825ms)
+✔ GET /error returns 500 when the draw is under 30% (1.699208ms)
+✔ GET /error returns 200 otherwise (0.805ms)
+✔ GET /slow waits up to 2 s and records the latency (122.635625ms)
+✔ each request writes one JSON log line, at error level for 5xx (8.465584ms)
+ℹ tests 11
+ℹ pass 10
+ℹ fail 1
+✖ failing tests:
+✖ GET / returns release information as JSON (31.646791ms)

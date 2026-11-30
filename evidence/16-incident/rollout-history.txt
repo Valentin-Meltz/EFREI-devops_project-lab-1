@@ -1,0 +1,5 @@
+deployment.apps/myapp 
+REVISION  CHANGE-CAUSE
+2         release v1.2.1 (hotfix: region in release info)
+3         release v1.2.0 (0010228, PR #13, run 46398748074)
+

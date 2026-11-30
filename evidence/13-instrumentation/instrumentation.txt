@@ -1,0 +1,102 @@
+### 13 - Application instrumentation
+### 2026-11-30T11:03:29Z | context: kind-devops-lab
+
+# 1.1/1.2: unit tests (metrics and labels, JSON logs, /slow, /error)
+
+$ npm test 2>&1 | grep -E '^(✔|✖|ℹ (tests|pass|fail))'
+✔ GET /health returns 200 OK (46.502375ms)
+✔ GET /health responds with plain text (1.310208ms)
+✔ GET / returns release information as JSON (46.533083ms)
+✔ GET / never exposes the API key value (1.271083ms)
+✔ GET /metrics exposes request counters in Prometheus text format (48.260542ms)
+✔ scrapes of /metrics are not counted as traffic (2.004ms)
+✔ unknown URLs share one route label instead of one series per URL (2.469375ms)
+✔ GET /error returns 500 when the draw is under 30% (2.027792ms)
+✔ GET /error returns 200 otherwise (0.881125ms)
+✔ GET /slow waits up to 2 s and records the latency (122.605917ms)
+✔ each request writes one JSON log line, at error level for 5xx (17.164792ms)
+ℹ tests 11
+ℹ pass 11
+ℹ fail 0
+
+# 1.4: image built and pushed by the CI publish job of the merge commit of PR #13, tagged with the commit SHA
+
+$ gh run view 46398748074 -R Valentin-Meltz/EFREI-devops_project-lab-1 --json displayTitle,headSha,conclusion,jobs --jq '"\(.displayTitle) | sha=\(.headSha) | \(.conclusion)", (.jobs[] | "  \(.name): \(.conclusion)")'
+Merge pull request #13 from Valentin-Meltz/feature/lab4-observability | sha=0010228bded4c71cf4ecbaf757083f494ad975bb | success
+  validate-manifests: success
+  build-test: success
+  publish: success
+
+$ kubectl get pods -n dev -l app=myapp -o custom-columns='POD:.metadata.name,IMAGE:.spec.containers[0].image,IMAGE_ID:.status.containerStatuses[0].imageID'
+POD                      IMAGE                                                                                        IMAGE_ID
+myapp-64c7854bbb-jqj2f   ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb   ghcr.io/valentin-meltz/efrei-devops_project-lab-1@sha256:836693b2b3a7490a536087cc5f97224fce9eea980e529ce47af4e13c0a4ba1e0
+myapp-64c7854bbb-l64g4   ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb   ghcr.io/valentin-meltz/efrei-devops_project-lab-1@sha256:836693b2b3a7490a536087cc5f97224fce9eea980e529ce47af4e13c0a4ba1e0
+myapp-64c7854bbb-mfk7x   ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb   ghcr.io/valentin-meltz/efrei-devops_project-lab-1@sha256:836693b2b3a7490a536087cc5f97224fce9eea980e529ce47af4e13c0a4ba1e0
+
+# 1.3: endpoints, called inside pod myapp-64c7854bbb-jqj2f (busybox wget of the node:22-alpine image)
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- wget -qO- http://127.0.0.1:3000/; echo
+{"service":"myapp","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","environment":"dev","apiKeyConfigured":true,"pod":"myapp-64c7854bbb-jqj2f"}
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- sh -c 'for i in 1 2 3; do wget -qO- http://127.0.0.1:3000/slow; echo; done'
+{"delay_ms":461}
+{"delay_ms":263}
+{"delay_ms":279}
+
+# /error 20 times (busybox wget fails on HTTP 500)
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- sh -c 'for i in $(seq 1 20); do wget -q -O /dev/null http://127.0.0.1:3000/error 2>/dev/null && echo 200 || echo 500; done | sort | uniq -c'
+     12 200
+      8 500
+
+# /metrics of this pod: application series (default Node.js metrics and most buckets omitted)
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- wget -qO- http://127.0.0.1:3000/metrics | grep -E '^(# (HELP|TYPE) )?http_request' | grep -v _bucket
+# HELP http_requests_total Total HTTP requests
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="/health",status="200"} 181
+http_requests_total{method="GET",route="/error",status="500"} 49
+http_requests_total{method="GET",route="/",status="200"} 133
+http_requests_total{method="GET",route="/slow",status="200"} 143
+http_requests_total{method="GET",route="/error",status="200"} 96
+# HELP http_request_duration_seconds Request latency in seconds
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_sum{method="GET",route="/health"} 0.07467628000030892
+http_request_duration_seconds_count{method="GET",route="/health"} 181
+http_request_duration_seconds_sum{method="GET",route="/error"} 0.04464175900012379
+http_request_duration_seconds_count{method="GET",route="/error"} 145
+http_request_duration_seconds_sum{method="GET",route="/"} 0.05820544100055487
+http_request_duration_seconds_count{method="GET",route="/"} 133
+http_request_duration_seconds_sum{method="GET",route="/slow"} 153.31274284400018
+http_request_duration_seconds_count{method="GET",route="/slow"} 143
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- wget -qO- http://127.0.0.1:3000/metrics | grep '_bucket.*route="/slow"'
+http_request_duration_seconds_bucket{le="0.005",method="GET",route="/slow"} 0
+http_request_duration_seconds_bucket{le="0.01",method="GET",route="/slow"} 1
+http_request_duration_seconds_bucket{le="0.025",method="GET",route="/slow"} 2
+http_request_duration_seconds_bucket{le="0.05",method="GET",route="/slow"} 3
+http_request_duration_seconds_bucket{le="0.1",method="GET",route="/slow"} 4
+http_request_duration_seconds_bucket{le="0.3",method="GET",route="/slow"} 16
+http_request_duration_seconds_bucket{le="0.5",method="GET",route="/slow"} 29
+http_request_duration_seconds_bucket{le="1",method="GET",route="/slow"} 63
+http_request_duration_seconds_bucket{le="2",method="GET",route="/slow"} 143
+http_request_duration_seconds_bucket{le="5",method="GET",route="/slow"} 143
+http_request_duration_seconds_bucket{le="+Inf",method="GET",route="/slow"} 143
+
+$ kubectl exec -n dev myapp-64c7854bbb-jqj2f -- wget -qO- http://127.0.0.1:3000/metrics | grep -cE '^[a-z]'
+148
+
+# JSON logs on stdout: one line per request, level error for 5xx, release and pod in every line
+
+$ kubectl logs -n dev myapp-64c7854bbb-jqj2f --tail=500 | grep -m2 '"level":"info"'
+{"level":"info","timestamp":"2026-11-30T10:55:30.506Z","service":"myapp","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","pod":"myapp-64c7854bbb-jqj2f","reqId":"req-35","method":"GET","path":"/health","route":"/health","status":200,"duration_ms":0,"msg":"request completed"}
+{"level":"info","timestamp":"2026-11-30T10:55:31.363Z","service":"myapp","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","pod":"myapp-64c7854bbb-jqj2f","reqId":"req-34","method":"GET","path":"/slow","route":"/slow","status":200,"duration_ms":1364,"msg":"request completed"}
+
+$ kubectl logs -n dev myapp-64c7854bbb-jqj2f --tail=500 | grep -m2 '"level":"error"'
+{"level":"error","timestamp":"2026-11-30T10:55:29.469Z","service":"myapp","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","pod":"myapp-64c7854bbb-jqj2f","reqId":"req-33","method":"GET","path":"/error","route":"/error","status":500,"duration_ms":0,"msg":"request completed"}
+{"level":"error","timestamp":"2026-11-30T10:55:52.751Z","service":"myapp","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","pod":"myapp-64c7854bbb-jqj2f","reqId":"req-3n","method":"GET","path":"/error","route":"/error","status":500,"duration_ms":0,"msg":"request completed"}
+
+$ kubectl logs -n dev myapp-64c7854bbb-jqj2f --tail=500 | jq -c 'select(.level == "error") | {timestamp, pod, version, commit, path, status}' | tail -3
+{"timestamp":"2026-11-30T11:03:32.723Z","pod":"myapp-64c7854bbb-jqj2f","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","path":"/error","status":500}
+{"timestamp":"2026-11-30T11:03:32.724Z","pod":"myapp-64c7854bbb-jqj2f","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","path":"/error","status":500}
+{"timestamp":"2026-11-30T11:03:32.724Z","pod":"myapp-64c7854bbb-jqj2f","version":"1.2.0","commit":"0010228bded4c71cf4ecbaf757083f494ad975bb","path":"/error","status":500}
