@@ -1,0 +1,3 @@
+NAME               DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES                                                                                       SELECTOR
+myapp-64c7854bbb   3         3         3       35m   myapp        ghcr.io/valentin-meltz/efrei-devops_project-lab-1:0010228bded4c71cf4ecbaf757083f494ad975bb   app=myapp,pod-template-hash=64c7854bbb
+myapp-86d5668c44   0         0         0       25m   myapp        ghcr.io/valentin-meltz/efrei-devops_project-lab-1:v1.2.1-local                               app=myapp,pod-template-hash=86d5668c44

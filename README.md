@@ -12,7 +12,7 @@ Continuation of Lab 1: a Fastify API on port 3000 exposing `GET /health` (probes
 
 | Environment | Namespace | Replicas | APP_ENV | Release |
 | --- | --- | ---: | --- | --- |
-| Development | `dev` | 3 | `dev` | v1.1.0 (`982483e`, PR #9) |
+| Development | `dev` | 3 | `dev` | v1.2.0 (`0010228`, PR #13) |
 | Staging | `staging` | 3 | `staging` | v1.0.0 (`ba33ff1`, PR #8) |
 | Production | `prod` | 5 | `prod` | v1.0.0 (`ba33ff1`, PR #8) |
 
@@ -40,8 +40,9 @@ Images are built and pushed by the `publish` job of `.github/workflows/ci.yml` o
 | --- | --- | --- | --- |
 | v1.0.0 | `ba33ff148f57ad68f209a683faeb358a1389c4df` | [#8](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/pull/8) | [44285404917](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/actions/runs/44285404917) |
 | v1.1.0 | `982483e48711ca36531464c164ad73718640ee22` | [#9](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/pull/9) | [44314886057](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/actions/runs/44314886057) |
+| v1.2.0 | `0010228bded4c71cf4ecbaf757083f494ad975bb` | [#13](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/pull/13) | [46398748074](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/actions/runs/46398748074) |
 
-The Deployment carries the release annotations declaratively (`k8s/base/deployment.yaml`, overridden by the dev overlay for v1.1.0): `kubernetes.io/change-cause`, `lab.efrei.io/release`, `git-commit`, `pull-request`, `pipeline-run`, `owner` and `ticket` (change ticket: [issue #7](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/issues/7)). `scripts/validate_manifests.py` fails if the `git-commit` annotation does not match the image tag. They are not added with `kubectl annotate`, which would create drift (see Q8).
+The Deployment carries the release annotations declaratively (`k8s/base/deployment.yaml`, overridden by the dev overlay for v1.2.0): `kubernetes.io/change-cause`, `lab.efrei.io/release`, `git-commit`, `pull-request`, `pipeline-run`, `owner` and `ticket` (change ticket: [issue #7](https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/issues/7)). `scripts/validate_manifests.py` fails if the `git-commit` annotation does not match the image tag. They are not added with `kubectl annotate`, which would create drift (see Q8).
 
 ## Prerequisites
 
@@ -104,10 +105,39 @@ See [docs/audit-guide.md](docs/audit-guide.md).
 
 The `validate-manifests` CI job (and `python3 scripts/validate_manifests.py` locally) renders the three overlays and RBAC and checks namespaces, replicas, selectors, ports, probes, resources, ConfigMap/Secret/pull secret references, and that each overlay's release annotations match its image tag. Static validation only: it does not prove that the image exists or that the deployment works; the scripts above do.
 
+## Lab 4: observability, alerting and incident response
+
+Release v1.2.0 instruments the API; kube-prometheus-stack watches it in `dev`.
+
+| What | Where |
+| --- | --- |
+| `/metrics` (prom-client), one JSON log line per request on stdout, `/slow` and `/error` test endpoints | [`src/`](src), tests in [`test/observability.test.js`](test/observability.test.js) |
+| kind cluster whose control-plane metrics Prometheus can scrape | [`k8s/kind/cluster-monitoring.yaml`](k8s/kind/cluster-monitoring.yaml) |
+| ServiceMonitor, `HighErrorRate` PrometheusRule, golden-signals dashboard (JSON, provisioned as a ConfigMap) | [`monitoring/`](monitoring) |
+| Traffic loop (3.3) and `/error` burst (5.2), run in the cluster | [`k8s/experiments/lab4-*.yaml`](k8s/experiments) |
+| Runbook and postmortem of the part 6 incident drill | [`docs/runbook.md`](docs/runbook.md), [`docs/postmortem.md`](docs/postmortem.md) |
+| Outputs and screenshots | [`evidence/README.md`](evidence/README.md#lab-4-observability-alerting-and-incident-response) |
+
+```bash
+kind create cluster --name devops-lab --config k8s/kind/cluster-monitoring.yaml
+kubectl create namespace dev && scripts/create_pull_secret.sh dev
+kubectl create secret generic myapp-secret -n dev --from-literal=API_KEY=changeme   # fake value
+kubectl apply -k k8s/overlays/dev
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+kubectl create namespace monitoring
+helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring --version 94.2.2 --wait
+kubectl apply -k monitoring/
+kubectl apply -f k8s/experiments/lab4-traffic.yaml
+scripts/evidence/13-instrumentation.sh && scripts/evidence/14-monitoring.sh && scripts/evidence/15-alerting.sh
+```
+
+Grafana: `kubectl port-forward -n monitoring svc/monitoring-grafana 3001:80`, then http://localhost:3001/d/myapp-golden-signals (user `admin`, password in the `monitoring-grafana` secret). Prometheus: `kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 9090:9090`. The evidence scripts query Prometheus through the API server proxy and need no port-forward.
+
 ## Cleanup
 
 ```bash
 kind delete cluster --name devops-audit     # bonus cluster
+helm uninstall monitoring -n monitoring  # Lab 4
 kind delete cluster --name devops-lab
 rm ~/.config/ghcr-pull-token                # then revoke the token on github.com/settings/tokens
 ```

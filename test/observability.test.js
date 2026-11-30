@@ -82,7 +82,8 @@ test('GET /slow waits up to 2 s and records the latency', async (t) => {
   assert.match(body, /^http_request_duration_seconds_bucket\{le="0\.3",method="GET",route="\/slow"\} 1$/m);
 });
 
-test('each request writes one JSON log line, at error level for 5xx', async (t) => {
+// Builds an app whose JSON log lines are collected in `lines`.
+async function appWithLogs(deps) {
   const lines = [];
   const stream = new Writable({
     write(chunk, _enc, cb) {
@@ -91,7 +92,30 @@ test('each request writes one JSON log line, at error level for 5xx', async (t) 
     },
   });
   const { loggerOptions } = await import('../src/logger.js');
-  const app = buildApp({ logger: { ...loggerOptions, stream } }, { random: () => 0 });
+  return { app: buildApp({ logger: { ...loggerOptions, stream } }, deps), lines };
+}
+
+test('an unhandled error is logged with its message and stack in the request line', async (t) => {
+  const { app, lines } = await appWithLogs();
+  t.after(() => app.close());
+  // Same failure as the Lab 4 incident drill: reading a property of a missing env var.
+  app.get('/boom', async () => ({ region: process.env.LAB4_UNSET_VAR.toLowerCase() }));
+
+  const res = await app.inject({ method: 'GET', url: '/boom' });
+
+  assert.equal(res.statusCode, 500);
+  const requestLines = lines.filter((l) => l.msg === 'request completed');
+  assert.equal(requestLines.length, 1);
+  const [line] = requestLines;
+  assert.equal(line.level, 'error');
+  assert.equal(line.status, 500);
+  assert.equal(line.err.type, 'TypeError');
+  assert.match(line.err.message, /toLowerCase/);
+  assert.match(line.err.stack, /app\.js|observability\.test\.js/);
+});
+
+test('each request writes one JSON log line, at error level for 5xx', async (t) => {
+  const { app, lines } = await appWithLogs({ random: () => 0 });
   t.after(() => app.close());
 
   await app.inject({ method: 'GET', url: '/error?token=secret' });

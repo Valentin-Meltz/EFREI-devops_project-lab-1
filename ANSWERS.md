@@ -215,9 +215,11 @@ Alert fatigue is what happens when people receive too many alerts, especially fa
 
 Two more habits keep alerts actionable: alert on symptoms users feel (error ratio, latency) rather than causes (CPU at 80%), and give every alert a runbook. This rule does both, with its `runbook` annotation pointing to [`docs/runbook.md`](docs/runbook.md).
 
-**Observed:**
-- **Normal traffic never fired the alert.** The error ratio stayed around 6%, even though `/error` itself fails 30% of the time. It is one route out of three in the loop, and the `/health` probes add successful requests.
-- **Part 5.2 burst:** with the `error-burst` pod calling `/error` 10 times per second, the rule went inactive → PENDING at 09:21:04 UTC → FIRING at 09:23:04 UTC (exactly the 2 minutes of `for:`) with an error ratio of 22.4%. Alertmanager received it as `severity=critical`.
+**Observed** ([15](evidence/15-alerting/alerting.txt), [16](evidence/16-incident/)):
+- **Normal traffic never fired the alert, thanks to `for:`.** The error ratio is about 8% over 5 minutes (7.6% in [14](evidence/14-monitoring/monitoring.txt)), because `/error`, one route out of three in the loop, fails 30% of the time by design. Over 2 minutes it peaked at 10.6%, above the threshold, but never for 2 minutes in a row. Without `for:` it would have paged on noise. A real service would also exclude a synthetic test endpoint like `/error` from its SLO alert.
+- **Part 5.2 burst (script 15):** the `error-burst` pod calls `/error` 10 times per second, and the rule moves inactive → PENDING (11:04:04 UTC) → FIRING (11:06:04 UTC, exactly 2 minutes later). Alertmanager receives it as `severity=critical`, with the rendered description *"22.57% of myapp requests in dev returned HTTP 5xx over the last 2 minutes."* and the runbook link. After the burst stops, the alert resolves at 11:09:31 UTC.
+- **Severity at work:** the chart's default `inhibit_rules` already mute `warning` and `info` alerts of the same `alertname` and `namespace` while a `critical` one fires.
+- **An alert must reach someone.** The default configuration has only the `null` receiver. In the part 6 drill, `HighErrorRate` fired 2 min 58 s after the faulty deployment, but nobody was notified: the responder had to be looking at Prometheus (postmortem action item 4).
 
 ## Q6 — Why mitigate before finding the root cause?
 While the root cause is being investigated, users keep getting errors. The priority is to restore the service (time to recovery); understanding comes next.
@@ -227,6 +229,11 @@ While the root cause is being investigated, users keep getting errors. The prior
 
 The exception is a rollback that would make things worse, for example after a database migration the old version cannot read. That is why releases should stay backward compatible, so that a rollback is always available.
 
+**Observed** in the part 6 drill ([postmortem](docs/postmortem.md), [16](evidence/16-incident/)):
+- **The cause was not needed to mitigate.** The faulty release was identified from the dashboard: the *Release: pods per image* panel showed `v1.2.1-local` replacing `0010228…` exactly when the errors started. `kubectl rollout undo` restored v1.2.0 in **16 s** (10:53:15 → 10:53:31), and the last HTTP 500 was at 10:53:30.
+- **The root cause took longer.** It was a `TypeError` on an unset `APP_REGION` in `GET /`, and it was only established afterwards, from the diff of the faulty build. The 1.2.0 log lines showed `"status":500` without the exception. Diagnosing first would have kept 100% of `GET /` failing for that whole time.
+- **The evidence survived the rollback.** The faulty pods' logs were saved before the rollback deleted the pods, the faulty ReplicaSet is still there (scaled to 0), and `kubectl rollout history` keeps the change cause. After the rollback, `kubectl diff -k k8s/overlays/dev` was empty.
+
 ## Q7 — Why must a postmortem be blameless? Give an example of a blameless rewording of "Alex deployed a bad version".
 A postmortem exists to make the system more reliable. Blaming a person works against that:
 - **People hide information.** Engineers who expect to be blamed hide or downplay mistakes, escalate later and give partial timelines, so the postmortem misses the facts it needs.
@@ -235,7 +242,9 @@ A postmortem exists to make the system more reliable. Blaming a person works aga
 
 Blameless does not mean without accountability: action items have owners and deadlines.
 
-Rewording (example): *"Alex deployed a bad version"* → *"At 10:02 UTC an image that returned HTTP 500 on about half of the requests was deployed to `dev`. The deployment path accepted an image that had not gone through the CI pipeline, and no post-deployment check detected the errors before the alert fired 4 minutes later."* It states what happened and which safeguards were missing, not who to blame.
+Rewording: *"Alex deployed a bad version"* → *"At 10:30:07 UTC an image built on a workstation from an uncommitted change replaced v1.2.0 in `dev` through `kubectl set image`. Every `GET /` on it returned HTTP 500. Nothing in the deployment path required the image to come from the CI pipeline, whose tests fail on this change, and the readiness probe, which only checks `/health`, let the rollout replace all three pods in 21 seconds."* It states what happened and which safeguards were missing, not who to blame.
+
+**Observed:** the [postmortem](docs/postmortem.md) of the drill follows this rule. It names roles (saboteur, responder), never people, and every action item targets the system: notifications, admission policy, post-deployment checks, fail-fast configuration and error logging.
 
 ## Q8 — Propose two concrete changes to the pipeline from Sessions 1 to 3 that would have prevented or limited this incident.
 1. **Only deploy images built and tested by the pipeline.** Today the Deployment accepts any image: nothing stops a `kubectl set image`, or an apply from a laptop, from deploying an image that never went through CI or review.
@@ -248,3 +257,11 @@ Rewording (example): *"Alex deployed a bad version"* → *"At 10:02 UTC an image
    - runs `kubectl rollout undo` and fails the pipeline if the ratio goes above 1%.
 
    A canary limits the blast radius even more. With Argo Rollouts or Flagger, one pod out of four receives the new version first, and an `AnalysisTemplate` reuses the PromQL error ratio to abort the rollout on its own. At most 25% of requests are exposed, for a few minutes, and nobody needs to be paged.
+
+**Observed** in the drill ([16](evidence/16-incident/)):
+- **Change 1 would have prevented the incident.** Running the repository's tests on the faulty source fails `GET / returns release information as JSON` ([tests-on-faulty-build.txt](evidence/16-incident/tests-on-faulty-build.txt)), so the `build-test` job would have blocked it. The image only reached the cluster because it bypassed the pipeline (tag `v1.2.1-local`, commit `0010228…-dirty`).
+- **Change 2 would have limited it to seconds.** The readiness probe only checks `/health`, so the three faulty pods were ready and the rollout completed in 21 s. A smoke test on `GET /` fails on the first request.
+
+The postmortem adds two smaller changes:
+- **Fail fast on missing configuration at startup.** A pod that crashes never becomes ready, and with `maxUnavailable: 0` the rollout stops with no impact.
+- **An Alertmanager receiver.** The alert fired 2 min 58 s after the deployment but reached nobody: the only receiver is `null`.

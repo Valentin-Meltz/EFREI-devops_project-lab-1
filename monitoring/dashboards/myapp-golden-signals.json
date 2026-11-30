@@ -14,7 +14,7 @@
     "to": "now"
   },
   "schemaVersion": 39,
-  "version": 1,
+  "version": 3,
   "editable": true,
   "graphTooltip": 1,
   "templating": {
@@ -105,7 +105,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Errors: ratio of HTTP 5xx responses",
-      "description": "Share of requests answered with a 5xx. The red area starts at 10%, the HighErrorRate alert threshold (for 2m).",
+      "description": "Share of requests answered with a 5xx. The line turns red above 10% (dashed line), the HighErrorRate alert threshold (for 2m).",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -132,22 +132,23 @@
         "defaults": {
           "unit": "percentunit",
           "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
+            "lineWidth": 3,
+            "fillOpacity": 25,
             "showPoints": "never",
             "spanNulls": true,
             "thresholdsStyle": {
-              "mode": "line+area"
-            }
+              "mode": "dashed"
+            },
+            "gradientMode": "scheme"
           },
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "transparent",
+                "color": "green",
                 "value": null
               },
               {
@@ -280,7 +281,7 @@
           "unit": "bytes",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": true,
             "thresholdsStyle": {
@@ -351,7 +352,7 @@
           "unit": "short",
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 10,
+            "fillOpacity": 0,
             "showPoints": "never",
             "spanNulls": true,
             "thresholdsStyle": {
@@ -421,10 +422,10 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "lineWidth": 2,
+            "lineWidth": 3,
             "fillOpacity": 0,
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": false
           },
           "color": {
             "mode": "palette-classic"

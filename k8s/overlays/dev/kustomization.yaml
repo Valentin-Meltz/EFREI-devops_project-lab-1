@@ -15,11 +15,11 @@ configMapGenerator:
   - name: myapp-config
     literals:
       - APP_ENV=dev
-# dev runs release v1.1.0 ahead of staging and prod (part 5.1). The image tag
-# and the traceability annotations are changed together.
+# dev runs release v1.2.0 (Lab 4: metrics, JSON logs, /slow and /error) ahead of
+# staging and prod. The image tag and the traceability annotations are changed together.
 images:
   - name: ghcr.io/valentin-meltz/efrei-devops_project-lab-1
-    newTag: 982483e48711ca36531464c164ad73718640ee22
+    newTag: 0010228bded4c71cf4ecbaf757083f494ad975bb
 patches:
   - target:
       kind: Deployment
@@ -30,14 +30,14 @@ patches:
       metadata:
         name: myapp
         annotations:
-          kubernetes.io/change-cause: "release v1.1.0 (982483e, PR #9, run 44314886057)"
-          lab.efrei.io/release: v1.1.0
-          lab.efrei.io/git-commit: "982483e48711ca36531464c164ad73718640ee22"
-          lab.efrei.io/pull-request: "https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/pull/9"
-          lab.efrei.io/pipeline-run: "https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/actions/runs/44314886057"
+          kubernetes.io/change-cause: "release v1.2.0 (0010228, PR #13, run 46398748074)"
+          lab.efrei.io/release: v1.2.0
+          lab.efrei.io/git-commit: "0010228bded4c71cf4ecbaf757083f494ad975bb"
+          lab.efrei.io/pull-request: "https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/pull/13"
+          lab.efrei.io/pipeline-run: "https://github.com/Valentin-Meltz/EFREI-devops_project-lab-1/actions/runs/46398748074"
       spec:
         template:
           metadata:
             annotations:
-              lab.efrei.io/release: v1.1.0
-              lab.efrei.io/git-commit: "982483e48711ca36531464c164ad73718640ee22"
+              lab.efrei.io/release: v1.2.0
+              lab.efrei.io/git-commit: "0010228bded4c71cf4ecbaf757083f494ad975bb"
