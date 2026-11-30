@@ -1,9 +1,10 @@
 import { buildApp } from './app.js';
+import { loggerOptions } from './logger.js';
 
 const port = Number(process.env.PORT) || 3000;
 const host = process.env.HOST || '0.0.0.0';
 
-const app = buildApp({ logger: true });
+const app = buildApp({ logger: loggerOptions });
 
 // Graceful shutdown: Node.js running as PID 1 ignores SIGTERM unless a handler
 // is installed, so `docker stop` and Kubernetes pod termination would otherwise
