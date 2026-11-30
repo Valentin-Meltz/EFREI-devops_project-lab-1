@@ -144,3 +144,107 @@ With OIDC, the job asks GitHub for a signed identity token (`permissions: id-tok
 - The image publishing job of `ci.yml` pushes to GHCR with `secrets.GITHUB_TOKEN`, a token GitHub creates for each job and that expires when the job ends: the short-lived model.
 - The GHCR pull token of parts 4 and Lab 2 is the opposite: a classic personal access token, long-lived. It is kept outside the repository, reaches Terraform only through an ephemeral variable, and never lands in a state.
 - In March 2026, hijacked `aquasecurity/trivy-action` tags ran credential-stealing code inside CI pipelines for about 12 hours. Long-lived keys exposed to those jobs stay valid until rotated, while job tokens and OIDC credentials expire on their own. That incident is also why this workflow pins every action to a commit SHA.
+
+# Lab 4 — Answers (Session 4)
+
+Same format as Labs 2 and 3: each answer ends with what was observed on the kind cluster `devops-lab` with kube-prometheus-stack 94.2.2.
+
+## Q1 — Why is it a problem to use a user ID or a full URL containing IDs as a metric label?
+Prometheus stores one time series per unique combination of label values. A label whose values are unbounded multiplies the number of series by the number of users, or by the number of distinct URLs:
+- **Memory and performance.** Each series costs memory in the head block, index entries and disk chunks. With 100 000 users × methods × status codes × pods, a single counter becomes millions of series: Prometheus runs out of memory, scrapes get slow, and queries that aggregate them time out.
+- **Churn without value.** A new user or a new ID in a URL creates a new series that may receive only a few samples. Rates over such series are meaningless, and dashboards have to aggregate them all away anyway.
+- **Unbounded by design, sometimes controlled by an attacker.** Scanners requesting random URLs (`/wp-admin`, `/users/<random>`) would each create a new series: anyone on the internet could degrade the monitoring system.
+- **Privacy.** User IDs would end up in a system with broad read access and its own retention.
+
+Labels must have a small, bounded set of values: the route template (`/users/:id`), the method, the status code. Per-user or per-request details belong in logs or traces.
+
+**Observed:** the app labels requests with the Fastify route template (`request.routeOptions.url`), and every URL that matches no route shares `route="unmatched"` ([`src/app.js`](src/app.js), [`src/metrics.js`](src/metrics.js)). The test *unknown URLs share one route label* sends `/users/12345` and `/users/67890?token=secret` and checks that they produce a single series with neither ID nor token in `/metrics` ([`test/observability.test.js`](test/observability.test.js)). With 3 pods and 4 routes, `http_requests_total` has 15 series and the histogram 132 bucket series (3 pods × 4 routes × 11 buckets), 458 series in all for `job="myapp"` including the default Node.js metrics. All of these numbers stay bounded however much traffic arrives.
+
+## Q2 — Why log to stdout in JSON rather than to a file in plain text?
+**stdout rather than a file:**
+- **The platform already collects it.** The container runtime captures stdout and stderr, the kubelet writes and rotates them on the node, `kubectl logs` reads them, and a log agent (Promtail, Fluent Bit) ships them from every node without any change to the application.
+- **No log files inside the container.** The container filesystem is ephemeral: files are lost when the pod is deleted or rescheduled, invisible to `kubectl logs`, and can fill the disk without rotation. Shipping them would need a sidecar or a shared volume per app, and they prevent running with a read-only root filesystem.
+- **The app does not manage logging infrastructure** (paths, rotation, retention). That is the twelve-factor rule: logs are an event stream, and the environment decides where they go.
+
+**JSON rather than plain text:**
+- **Machine-readable fields.** Filtering on `level`, `status` or `path`, or counting errors per version, is a field query instead of a fragile regex that breaks when the message wording changes.
+- **One line per event.** A multi-line stack trace stays inside one JSON object instead of being split into unrelated lines.
+- **Consistent fields across services.** An ISO 8601 UTC timestamp, a request ID, the pod and the release let you correlate logs with metrics and between services.
+
+**Observed:** each request writes exactly one line on stdout, and the test *each request writes one JSON log line* checks it:
+
+```json
+{"level":"error","timestamp":"2026-11-30T09:24:18.688Z","service":"myapp","version":"1.2.0","commit":"8fe47bc…","pod":"myapp-6f7cd57b64-p4s5f","reqId":"req-3f","method":"GET","path":"/error","route":"/error","status":500,"duration_ms":0,"msg":"request completed"}
+```
+
+The level is `error` for 5xx responses, and the query string is never logged. Because every line carries `version` and `commit`, a single `jq` filter in the [runbook](docs/runbook.md) tells which release produced the errors: `kubectl logs -n dev -l app=myapp | jq -c 'select(.level == "error") | {timestamp, pod, version, commit, path, status}'`.
+
+## Q3 — The target does not appear. List three things you would check.
+1. **Prometheus selects the ServiceMonitor.** The Prometheus resource only loads ServiceMonitors that carry its selector label, `release: monitoring` here, and that live in the namespaces it watches: `kubectl get prometheus -n monitoring -o jsonpath='{.items[0].spec.serviceMonitorSelector}'`. In the Prometheus UI, *Status → Service Discovery* shows whether the job `serviceMonitor/monitoring/myapp/0` exists, and how many targets it dropped and why. The operator logs show a rejected ServiceMonitor: `kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator`.
+2. **The selectors match all the way down.** Each step must match the next:
+   - `namespaceSelector: dev` and `matchLabels: app: myapp` must match the Service's namespace and labels (`kubectl get svc -n dev --show-labels`).
+   - `port: http` refers to the Service port *name*, not its number or targetPort (`kubectl get svc myapp -n dev -o jsonpath='{.spec.ports}'`).
+   - The Service must have ready endpoints: `kubectl get endpointslices -n dev -l kubernetes.io/service-name=myapp`. No endpoints means that the Service selector does not match the pod labels or that the pods are not ready.
+3. **The endpoint answers in Prometheus format.** Run `kubectl port-forward -n dev svc/myapp 8080:80` then `curl localhost:8080/metrics`. A 404 means a wrong `path`. If the target appears but stays DOWN, its *Last error* on the Targets page names the cause: timeout, connection refused, or a NetworkPolicy blocking the `monitoring` namespace.
+
+**Observed:** after `kubectl apply -f monitoring/servicemonitor.yaml`, the job `serviceMonitor/monitoring/myapp/0` had three targets UP, one per pod (`http://10.244.0.1x:3000/metrics`), within one scrape interval. The default kind setup leaves etcd, the scheduler, the controller manager and kube-proxy DOWN, because they listen on 127.0.0.1 only. The cluster was created with [`k8s/kind/cluster-monitoring.yaml`](k8s/kind/cluster-monitoring.yaml), which binds them to all interfaces, so every target of the stack is UP.
+
+## Q4 — Why is the 95th percentile more informative than the average latency?
+Latency distributions are skewed: most requests are fast and a minority are very slow. The average:
+- **Mixes everything into one number dominated by the fast majority**, so a slow tail affecting thousands of users barely moves it.
+- **Can be pulled up by a handful of extreme outliers**, in a way that does not match what any user experiences.
+- **Describes no actual request.**
+
+The p95 says "95% of requests are faster than X, 1 in 20 is slower". That maps directly to user experience and to SLOs ("95% of requests under 300 ms"). It also matters more than it seems: a page that makes 20 calls hits the p95 tail on most page loads.
+
+Two practical points with Prometheus histograms:
+- `histogram_quantile` interpolates inside buckets, so the buckets must surround the latencies that matter. The app adds 5, 10 and 25 ms buckets below the lab's ones, because normal requests take about 1 ms.
+- Percentiles cannot be averaged across pods. The bucket counters are summed first (`sum by (le)`), then the quantile is computed.
+
+**Observed** (10-minute window, normal traffic plus the part 5.2 burst): **average 71 ms**, p50 2.7 ms, **p95 668 ms**, p99 1.71 s, and `/slow` averaged 0.99 s. The average says "fast", yet one request in twenty takes more than two thirds of a second and one in a hundred almost two seconds.
+
+## Q5 — What is alert fatigue and how do the `for:` clause and severity labels help?
+Alert fatigue is what happens when people receive too many alerts, especially false, flapping or non-actionable ones. They start ignoring, muting or batch-acknowledging them, react more slowly, and eventually miss the alert that matters. It is the "cry wolf" effect, and it also burns out the people on call.
+- **`for:`** requires the condition to be true on every evaluation for the whole duration before the alert fires. Until then it stays PENDING. A spike shorter than `for:` never pages anyone: one failed scrape, a burst of errors during a pod restart, a single slow batch. The trade-off is detection delay: `for: 2m` on top of a 2-minute rate window means roughly 2 to 4 minutes before someone is paged.
+- **Severity labels** let Alertmanager route alerts by urgency:
+  - `critical` pages the person on call now, day or night.
+  - `warning` opens a ticket or posts to a channel for working hours.
+  - `info` only shows on dashboards.
+
+  Severity also drives inhibition (a firing `critical` for a service mutes its `warning`s) and grouping, so one incident produces one notification instead of fifty.
+
+Two more habits keep alerts actionable: alert on symptoms users feel (error ratio, latency) rather than causes (CPU at 80%), and give every alert a runbook. This rule does both, with its `runbook` annotation pointing to [`docs/runbook.md`](docs/runbook.md).
+
+**Observed:**
+- **Normal traffic never fired the alert.** The error ratio stayed around 6%, even though `/error` itself fails 30% of the time. It is one route out of three in the loop, and the `/health` probes add successful requests.
+- **Part 5.2 burst:** with the `error-burst` pod calling `/error` 10 times per second, the rule went inactive → PENDING at 09:21:04 UTC → FIRING at 09:23:04 UTC (exactly the 2 minutes of `for:`) with an error ratio of 22.4%. Alertmanager received it as `severity=critical`.
+
+## Q6 — Why mitigate before finding the root cause?
+While the root cause is being investigated, users keep getting errors. The priority is to restore the service (time to recovery); understanding comes next.
+- **Finding the root cause takes time:** reading code, reproducing the bug, correlating logs. That can take hours, while a mitigation takes seconds.
+- **The mitigation is known to be safe.** `kubectl rollout undo` returns to the previous ReplicaSet, which was serving correctly minutes earlier, and needs no build. A fix written under pressure in production is itself a new, untested change.
+- **Mitigating does not destroy the evidence.** The bad image tag, its ReplicaSet (kept by `revisionHistoryLimit`), the metrics in Prometheus and the logs stay available for the investigation, as long as they are saved before they expire. Events last one hour, and the logs of deleted pods are lost.
+
+The exception is a rollback that would make things worse, for example after a database migration the old version cannot read. That is why releases should stay backward compatible, so that a rollback is always available.
+
+## Q7 — Why must a postmortem be blameless? Give an example of a blameless rewording of "Alex deployed a bad version".
+A postmortem exists to make the system more reliable. Blaming a person works against that:
+- **People hide information.** Engineers who expect to be blamed hide or downplay mistakes, escalate later and give partial timelines, so the postmortem misses the facts it needs.
+- **"Human error" is where the analysis starts, not its conclusion.** If one person could deploy a bad version, the process allowed it: no automated check, no canary, no post-deploy verification. Removing or punishing the person leaves the gap open for the next one, who will make the same mistake in the same conditions.
+- **People act on the information they had.** Assuming they acted in good faith asks the useful question: what made this action look reasonable at the time?
+
+Blameless does not mean without accountability: action items have owners and deadlines.
+
+Rewording (example): *"Alex deployed a bad version"* → *"At 10:02 UTC an image that returned HTTP 500 on about half of the requests was deployed to `dev`. The deployment path accepted an image that had not gone through the CI pipeline, and no post-deployment check detected the errors before the alert fired 4 minutes later."* It states what happened and which safeguards were missing, not who to blame.
+
+## Q8 — Propose two concrete changes to the pipeline from Sessions 1 to 3 that would have prevented or limited this incident.
+1. **Only deploy images built and tested by the pipeline.** Today the Deployment accepts any image: nothing stops a `kubectl set image`, or an apply from a laptop, from deploying an image that never went through CI or review.
+   - Deploy only from Git, through the pipeline or a GitOps controller such as Argo CD, which also reverts manual drift.
+   - Add an admission policy (a `ValidatingAdmissionPolicy` or Kyverno) that only admits `ghcr.io/valentin-meltz/efrei-devops_project-lab-1` images pinned by digest, signed with cosign by the `publish` job and verified at admission.
+   - An image that did not pass `npm test` and the review on `main` could then not run at all.
+2. **Verify after each deployment and roll back automatically.** After `kubectl apply -k`, a CI job:
+   - runs a smoke test through the Service (`/` and `/health` 50 times, 100% HTTP 200 expected);
+   - then watches the same error-ratio query as the alert for 2 to 5 minutes;
+   - runs `kubectl rollout undo` and fails the pipeline if the ratio goes above 1%.
+
+   A canary limits the blast radius even more. With Argo Rollouts or Flagger, one pod out of four receives the new version first, and an `AnalysisTemplate` reuses the PromQL error ratio to abort the rollout on its own. At most 25% of requests are exposed, for a few minutes, and nobody needs to be paged.
