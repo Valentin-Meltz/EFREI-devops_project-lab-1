@@ -1,0 +1,35 @@
+# Lab 4 part 3.3: the lab's traffic loop (GET /, /slow and /error every 0.5 s),
+# run inside the cluster against the Service instead of through a port-forward,
+# so it keeps going while pods are replaced (rollout, rollback in part 6).
+# Each line: time, path, HTTP status. Disposable, dev only.
+#   kubectl apply -f k8s/experiments/lab4-traffic.yaml
+#   kubectl logs -n dev traffic-lab4 -f
+apiVersion: v1
+kind: Pod
+metadata:
+  name: traffic-lab4
+  namespace: dev
+  labels:
+    role: traffic
+spec:
+  restartPolicy: Never
+  containers:
+    - name: curl
+      image: curlimages/curl:8.11.1
+      command: ["sh", "-c"]
+      args:
+        - |
+          while true; do
+            for path in / /slow /error; do
+              code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://myapp$path") || code="FAILED"
+              echo "$(date -u +%H:%M:%S) $path $code"
+            done
+            sleep 0.5
+          done
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi

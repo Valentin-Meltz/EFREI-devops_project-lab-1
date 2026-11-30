@@ -1,0 +1,22 @@
+# Lab 4 part 3: tells the Prometheus Operator to scrape myapp.
+# Prometheus (kube-prometheus-stack, Helm release "monitoring") only picks up
+# ServiceMonitors labelled release=monitoring. It selects the Services labelled
+# app=myapp in the dev namespace and scrapes their port named "http"
+# (k8s/base/service.yaml), that is every ready pod behind it, on /metrics.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: myapp
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["dev"]
+  selector:
+    matchLabels:
+      app: myapp
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

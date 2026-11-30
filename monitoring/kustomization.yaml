@@ -1,0 +1,18 @@
+# Lab 4: everything the monitoring stack needs to watch myapp.
+#   kubectl apply -k monitoring/
+# The dashboard JSON is shipped as a ConfigMap labelled grafana_dashboard=1:
+# the Grafana sidecar of kube-prometheus-stack loads it without any click.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - servicemonitor.yaml
+  - prometheusrule.yaml
+configMapGenerator:
+  - name: myapp-dashboard
+    files:
+      - dashboards/myapp-golden-signals.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
