@@ -5,14 +5,16 @@
 | Alert | `HighErrorRate`, severity `critical` ([`monitoring/prometheusrule.yaml`](../monitoring/prometheusrule.yaml)) |
 | Fires when | more than 10% of myapp requests return HTTP 5xx, measured over 2 minutes, for 2 minutes in a row |
 | Service | `myapp` (Deployment and Service in namespace `dev`) |
-| Dashboard | Grafana → *myapp - golden signals (dev)* (uid `myapp-golden-signals`) |
+| Dashboard | Grafana → *myapp - golden signals (dev)*: http://localhost:3001/d/myapp-golden-signals (after the port-forward below) |
+| Alert | http://localhost:9090/alerts, then filter the state on *Firing* or search `HighErrorRate`. `Watchdog` always fires on purpose: it proves the alerting pipeline works. |
+| Notifications | none yet: Alertmanager only has the `null` receiver ([postmortem](postmortem.md), action item 4). Until then, the alert is only visible in Prometheus and Alertmanager. |
 
 Mitigate first, investigate after. If a release went out in the last hour, roll it back (step 3) before looking for the root cause.
 
 ## 1. Symptoms
 
 - Users get HTTP 500 on some or all requests.
-- Dashboard: the *Errors* panel is in the red area (above 10%). *Traffic* is usually unchanged: requests still arrive, they fail.
+- Dashboard: the *Errors* line turns red above the dashed 10% line (normal: about 8%, because the `/error` test endpoint fails 30% of the time by design). *Traffic* is usually unchanged: requests still arrive, they fail.
 - Logs: lines with `"level":"error"` and `"status":500`.
 - If the alert stays PENDING and goes back to inactive, the spike lasted less than 2 minutes: note it, no action needed.
 
@@ -41,11 +43,12 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
    kubectl get rs -n dev -l app=myapp -o wide            # image of each ReplicaSet, which one has pods
    kubectl get deploy myapp -n dev -o jsonpath='{.metadata.annotations.kubernetes\.io/change-cause}{"\n"}'
    ```
-4. **What do the errors say?** Every log line carries the `version` and `commit` that produced it:
+4. **What do the errors say?** Every log line carries the `version` and `commit` that produced it, and from the release after 1.2.0, the error itself (`err.type`, `err.message`, `err.stack`):
    ```bash
    kubectl logs -n dev -l app=myapp --tail=200 --prefix | grep '"level":"error"' | tail -20
-   kubectl logs -n dev -l app=myapp --tail=500 | jq -c 'select(.level == "error") | {timestamp, pod, version, commit, path, status}' | tail
+   kubectl logs -n dev -l app=myapp --tail=500 | jq -c 'select(.level == "error") | {timestamp, pod, version, commit, path, status, error: .err.message}' | tail
    ```
+   A commit ending in `-dirty`, or an image tag that is not a commit SHA, means the image was not built by the CI pipeline.
 5. **Are the pods healthy?** Restarts, `OOMKilled`, failed probes:
    ```bash
    kubectl get pods -n dev -l app=myapp
