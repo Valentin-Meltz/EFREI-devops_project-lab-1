@@ -13,6 +13,15 @@ export function buildApp(opts = {}, { random = Math.random } = {}) {
   });
   const metrics = createMetrics();
 
+  // Error thrown by a handler, added to the log line below. Disabling request
+  // logging also disables the log of Fastify's default error handler, so without
+  // this an unhandled error would only show as "status":500, with no message
+  // (postmortem of the Lab 4 incident drill).
+  app.decorateRequest('handlerError', null);
+  app.addHook('onError', async (request, reply, error) => {
+    request.handlerError = error;
+  });
+
   // Once the response is sent: one metric sample and one structured log line.
   app.addHook('onResponse', async (request, reply) => {
     // Route template (/users/:id), undefined when no route matched.
@@ -36,6 +45,8 @@ export function buildApp(opts = {}, { random = Math.random } = {}) {
         route,
         status,
         duration_ms: Math.round(reply.elapsedTime),
+        // Serialized by pino as { type, message, stack }.
+        ...(request.handlerError && { err: request.handlerError }),
       },
       'request completed',
     );
